@@ -151,6 +151,10 @@ details .kicker{ margin-top:10px; }
 
 .banner{ display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:14px 16px; border-radius:16px; border:1px dashed var(--line); font-size:14px; line-height:1.45; color:var(--muted); }
 .banner button{ min-height:44px; padding:0 16px; border-radius:22px; border:1px solid var(--line); background:var(--surface); font-weight:700; cursor:pointer; }
+.moved{ border-color:var(--accent); }
+.moved p{ margin:0; font-size:15px; line-height:1.5; }
+.moved .kicker{ color:var(--text); font-size:16px; font-weight:700; }
+.movebtn{ display:inline-flex; align-items:center; justify-content:center; min-height:48px; padding:0 20px; border-radius:24px; background:var(--accent); color:var(--on-accent); font-weight:700; text-decoration:none; align-self:flex-start; }
 .install{ display:flex; flex-direction:column; align-items:center; gap:12px; }
 .installbtn{ display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:0 18px; border-radius:22px; border:1px solid var(--line); background:transparent; color:var(--muted); font-weight:700; font-size:14px; cursor:pointer; }
 .installhelp{ width:100%; padding:16px; border-radius:16px; background:var(--surface); border:1px solid var(--line); font-size:15px; line-height:1.55; }
@@ -246,7 +250,9 @@ const T = {
     all:'Todas', favs:'Favoritas', filterLabel:'Filtrar por zona', order:'Orden', coast:'Costa', best:'Mejores',
     forTime:(h,d)=>d?`Condiciones ${d} a las ${h}`:`Condiciones a las ${h}`,
     swipe:'Desliza para ver toda la costa. Toca un punto para abrir la playa.',
-    noFavs:'Aún no tienes favoritas. Abre una playa y toca la estrella.'
+    noFavs:'Aún no tienes favoritas. Abre una playa y toca la estrella.',
+    movedTitle:'Olatuak se ha mudado', movedBody:'Esta dirección ya no se actualizará. Pasa a la nueva versión: tus favoritas y tu idioma se mantienen.', movedBtn:'Abrir la nueva versión',
+    fromAppTitle:'Tenías Olatuak en la pantalla de inicio', fromAppBody:'Instala la nueva versión y borra el icono antiguo. Tus favoritas y tu idioma ya están aquí.'
   },
   eu: {
     surfNow:'Surfa orain', surfAt:(h,d)=>d?`Surfa ${d} ${h}etan`:`Surfa ${h}etan`, now:'Orain',
@@ -292,7 +298,9 @@ const T = {
     all:'Denak', favs:'Gogokoak', filterLabel:'Eremuaren arabera iragazi', order:'Ordena', coast:'Kosta', best:'Onenak',
     forTime:(h,d)=>d?`Baldintzak ${d} ${h}etan`:`Baldintzak ${h}etan`,
     swipe:'Irristatu kosta osoa ikusteko. Sakatu puntu bat hondartza irekitzeko.',
-    noFavs:'Oraindik ez duzu gogokorik. Ireki hondartza bat eta sakatu izarra.'
+    noFavs:'Oraindik ez duzu gogokorik. Ireki hondartza bat eta sakatu izarra.',
+    movedTitle:'Olatuak aldatu da', movedBody:'Helbide hau ez da gehiago eguneratuko. Pasa bertsio berrira: zure gogokoak eta hizkuntza mantenduko dira.', movedBtn:'Ireki bertsio berria',
+    fromAppTitle:'Olatuak hasierako pantailan zenuen', fromAppBody:'Instalatu bertsio berria eta ezabatu ikono zaharra. Zure gogokoak eta hizkuntza hemen dituzu jada.'
   }
 };
 
@@ -870,10 +878,11 @@ function render(){
 
   document.getElementById('app').innerHTML = `
     ${header(t)}
+    ${movedBlock(t)}
     ${banner(t)}
     ${body}
     <footer>${t.footer.replace('Open-Meteo', '<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>')}</footer>
-    ${installBlock(t)}`;
+    ${S.fromApp ? '' : installBlock(t)}`;
 
   const nw = document.getElementById('mapwrap');
   if (nw){
@@ -907,6 +916,43 @@ function installBlock(t){
     help = `<div class="installhelp"><p class="kicker" style="color:var(--text)">${ios ? t.installTitleIos : t.installTitleOther}</p><ol>${steps}</ol><button type="button" class="closebtn" data-action="installok">${t.gotIt}</button></div>`;
   }
   return `<div class="install">${help}<button type="button" class="installbtn" data-action="install">${I.phone}${t.install}</button></div>`;
+}
+
+/* ---------- Mudanza de GitHub Pages a Firebase ---------- */
+// Un solo index.html sirve en los dos sitios. En el antiguo muestra un aviso con enlace a
+// la versión nueva; en la nueva recoge idioma, favoritas y playa que llegan en el fragmento (#).
+// Se puede retirar cuando el sitio antiguo deje de usarse.
+const NEW_URL = 'https://olatuak-surf.web.app/';
+// El sufijo opcional .localhost permite probar el aviso en local.
+const isOldHost = /^benatussd\.github\.io(\.localhost)?$/.test(location.hostname);
+function moveLink(){
+  const p = new URLSearchParams({ lang: S.lang, favs: S.favs.join(','), sel: S.sel });
+  if (isStandalone()) p.set('from', 'app');
+  return NEW_URL + '#' + p.toString();
+}
+function takeHandover(){
+  if (isOldHost || !location.hash) return;
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (!p.has('lang') && !p.has('favs') && !p.has('sel') && !p.has('from')) return;
+  // Solo se aplica lo que este dispositivo aún no tenga guardado en el sitio nuevo.
+  const lang = p.get('lang');
+  if ((lang === 'es' || lang === 'eu') && store.get('lang', null) === null){ S.lang = lang; store.set('lang', lang); }
+  if (p.has('favs') && store.get('favs', null) === null){
+    S.favs = p.get('favs').split(',').filter(byId);
+    store.set('favs', S.favs);
+  }
+  if (byId(p.get('sel')) && store.get('sel', null) === null){ S.sel = p.get('sel'); store.set('sel', S.sel); }
+  S.fromApp = p.get('from') === 'app' && !isStandalone() && !store.get('fromAppDone', false);
+  history.replaceState(null, '', location.pathname + location.search);
+}
+function movedBlock(t){
+  if (isOldHost){
+    return `<section class="card moved"><p class="kicker">${t.movedTitle}</p><p>${t.movedBody}</p><a class="movebtn" href="${moveLink()}" target="_blank" rel="noopener">${t.movedBtn}</a></section>`;
+  }
+  if (S.fromApp){
+    return `<section class="card moved"><p class="kicker">${t.fromAppTitle}</p><p>${t.fromAppBody}</p>${installBlock(t)}<button type="button" class="closebtn" data-action="movedok">${t.gotIt}</button></section>`;
+  }
+  return '';
 }
 
 /* ---------- Eventos ---------- */
@@ -958,6 +1004,7 @@ app.addEventListener('click', e => {
     } else S.installHelp = S.installHelp ? null : (isIOS ? 'ios' : 'other');
   }
   if (a === 'installok') S.installHelp = null;
+  if (a === 'movedok'){ S.fromApp = false; store.set('fromAppDone', true); }
   if (a === 'retry'){ loadAll(); return; }
   render();
 });
@@ -970,6 +1017,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ---------- Arranque ---------- */
+takeHandover();
 render();
 loadAll();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
